@@ -8,7 +8,7 @@ import Dialog from '@mui/material/Dialog';
 import Typography from '@mui/material/Typography';
 import Tooltip from '@mui/material/Tooltip';
 import { get_too_can_interrupt, type Too, type TooInterruptResult, type UserInfo } from './api/api_root';
-import { useErrorSnackbar } from './error_snackbar';
+import { useSnackbar } from './snackbar';
 
 
 export interface TooInterruptDialogProps {
@@ -88,7 +88,7 @@ interface Props {
 export const TooInterruptDialogButton = (props: Props) => {
     const { too, userinfo } = props;
     const [open, setOpen] = React.useState(false);
-    const notifyError = useErrorSnackbar();
+    const { notifyError } = useSnackbar();
     const [interruptResult, setInterruptResult] = React.useState<TooInterruptResult | null>(null);
 
     const call_too_can_interrupt = async (too: Too) => {

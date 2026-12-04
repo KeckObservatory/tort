@@ -9,7 +9,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { TimeField } from '@mui/x-date-pickers/TimeField';
 import dayjs from 'dayjs';
 import { TooInterruptDialogButton } from './too_interrupt_dialog';
-import { useErrorSnackbar } from './error_snackbar';
+import { useSnackbar } from './snackbar';
 
 interface StartTimePickerProps {
     time: string;
@@ -108,7 +108,7 @@ export const TooForm = (props: Props) => {
     const [tooItems, setTooItems] = useState<TooItem[]>([]);
     const [tooRequests, setTooRequests] = useState<Too[]>([]);
     const [selectedTooItem, setSelectedTooItem] = useState<TooItem | null>(null);
-    const notifyError = useErrorSnackbar();
+    const { notifyError, notifySuccess } = useSnackbar();
 
     // Fields identifying who is submitting; kept in sync with the logged-in user and semester.
     const identity_fields = () => ({
@@ -255,6 +255,10 @@ export const TooForm = (props: Props) => {
         //update the too requests list
         setTooSavedTrigger(prev => prev + 1);
         console.log('ToO request saved successfully.');
+        if (action === 'submit') {
+            const tooid = respjson.tooid ?? too.tooid;
+            notifySuccess(tooid ? `ToO request ${tooid} submitted successfully` : 'ToO request submitted successfully');
+        }
     }
 
     const call_too_delete = async (too: Too) => {
