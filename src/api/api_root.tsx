@@ -194,6 +194,17 @@ export class ApiError extends Error {
     }
 }
 
+// The plaintext reason to show the user: the server's JSON `message` field when it sent one,
+// otherwise the error's own message.
+export const error_message = (error: unknown): string => {
+    if (error instanceof ApiError) {
+        const payload = error.payload as { message?: unknown } | null
+        if (typeof payload?.message === 'string' && payload.message) return payload.message
+    }
+    if (error instanceof Error && error.message) return error.message
+    return 'Request failed'
+}
+
 const request = async <T,>(url: string, init?: RequestInit): Promise<T> => {
     const res = await fetch(url, init)
     if (!res.ok) {

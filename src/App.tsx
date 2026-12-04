@@ -5,6 +5,7 @@ import { TopBar } from './top_bar'
 import { TooForm } from './too_form'
 import dayjs from 'dayjs'
 import { SchedulePanel } from './schedule_panel'
+import { SnackbarProvider } from './snackbar'
 import { get_userinfo, type InstrumentStatusResponse, type ScheduleItem, type TooWindow, type UserInfo } from './api/api_root'
 
 
@@ -64,6 +65,7 @@ function App() {
     }}>
       <ThemeProvider theme={theme}>
         <CssBaseline />
+        <SnackbarProvider>
         {/* Top bar sits flush with the page edges; only the content below it is padded. */}
         <TopBar userinfo={userinfo} />
         <div style={{ "padding": "2rem" }}>
@@ -79,6 +81,7 @@ function App() {
         )
         }
         </div>
+        </SnackbarProvider>
       </ThemeProvider >
     </div >
   )
