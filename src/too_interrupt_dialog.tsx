@@ -8,6 +8,7 @@ import Dialog from '@mui/material/Dialog';
 import Typography from '@mui/material/Typography';
 import Tooltip from '@mui/material/Tooltip';
 import { get_too_can_interrupt, type Too, type TooInterruptResult, type UserInfo } from './api/api_root';
+import { useErrorSnackbar } from './error_snackbar';
 
 
 export interface TooInterruptDialogProps {
@@ -87,6 +88,7 @@ interface Props {
 export const TooInterruptDialogButton = (props: Props) => {
     const { too, userinfo } = props;
     const [open, setOpen] = React.useState(false);
+    const notifyError = useErrorSnackbar();
     const [interruptResult, setInterruptResult] = React.useState<TooInterruptResult | null>(null);
 
     const call_too_can_interrupt = async (too: Too) => {
@@ -104,7 +106,7 @@ export const TooInterruptDialogButton = (props: Props) => {
             setInterruptResult(res)
             console.log('Response from can_interrupt:', res);
         } catch (error) {
-            console.error('Error in can_interrupt:', error);
+            notifyError(error, 'Failed to validate ToO request');
         }
     }
 

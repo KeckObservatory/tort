@@ -9,6 +9,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { TimeField } from '@mui/x-date-pickers/TimeField';
 import dayjs from 'dayjs';
 import { TooInterruptDialogButton } from './too_interrupt_dialog';
+import { useErrorSnackbar } from './error_snackbar';
 
 interface StartTimePickerProps {
     time: string;
@@ -107,6 +108,7 @@ export const TooForm = (props: Props) => {
     const [tooItems, setTooItems] = useState<TooItem[]>([]);
     const [tooRequests, setTooRequests] = useState<Too[]>([]);
     const [selectedTooItem, setSelectedTooItem] = useState<TooItem | null>(null);
+    const notifyError = useErrorSnackbar();
 
     // Fields identifying who is submitting; kept in sync with the logged-in user and semester.
     const identity_fields = () => ({
@@ -206,7 +208,7 @@ export const TooForm = (props: Props) => {
                 return newTooRequests;
             }
         } catch (error) {
-            console.error('Error fetching TOOs:', error);
+            notifyError(error, 'Failed to load ToO requests');
         }
     }
 
@@ -219,7 +221,7 @@ export const TooForm = (props: Props) => {
                 setTooItems(data);
                 select_program(data.length > 0 ? data[0] : null);
             } catch (error) {
-                console.error('Error fetching TOOs:', error);
+                notifyError(error, 'Failed to load ToO programs');
             }
             refresh_too_requests();
 
@@ -235,10 +237,16 @@ export const TooForm = (props: Props) => {
     const call_save_too = async (action: ActionType) => {
         console.log('Saving ToO request with the following details:');
         console.log('too:', too, 'action:', action);
-        const respjson = await submit_too_request({ ...too, action, skipsubmitwarnings: 1 });
-
+        let respjson;
+        try {
+            respjson = await submit_too_request({ ...too, action, skipsubmitwarnings: 1 });
+        } catch (error) {
+            notifyError(error, 'Failed to save ToO request');
+            return;
+        }
         if (respjson.status !== 'success') {
-            throw new Error('Failed to save ToO request: ' + respjson.message);
+            notifyError(respjson.message || `status: ${respjson.status}`, 'Failed to save ToO request');
+            return;
         }
         if (respjson.tooid) {
             setToo(prevToo => ({ ...prevToo, tooid: respjson.tooid, reqstatus: respjson.reqstatus }));
@@ -252,7 +260,12 @@ export const TooForm = (props: Props) => {
     const call_too_delete = async (too: Too) => {
         console.log('Deleting ToO request with the following details:');
         if (!too.tooid) return;
-        await delete_too_request(too.tooid);
+        try {
+            await delete_too_request(too.tooid);
+        } catch (error) {
+            notifyError(error, 'Failed to delete ToO request');
+            return;
+        }
         console.log('ToO request deleted successfully.');
         //update the too requests list to exclude the deleted too
         setTooSavedTrigger(prev => prev + 1);
@@ -261,13 +274,20 @@ export const TooForm = (props: Props) => {
 
     const call_too_cancel = async (too: Too) => {
         console.log('Cancelling ToO request with the following details:');
-        const respjson = await submit_too_cancel(too.tooid ?? '', 'cancelled via online interface');
-        respjson.status !== 'success' && console.error('Failed to cancel ToO request: ' + respjson.message);
-        if (respjson.status === 'success') {
-            console.log('Received cancelled resp:', respjson);
-            setToo(prevToo => ({ ...prevToo, reqstatus: 'cancelled' }));
-            setTooSavedTrigger(prev => prev + 1);
+        let respjson;
+        try {
+            respjson = await submit_too_cancel(too.tooid ?? '', 'cancelled via online interface');
+        } catch (error) {
+            notifyError(error, 'Failed to cancel ToO request');
+            return;
         }
+        if (respjson.status !== 'success') {
+            notifyError(respjson.message || `status: ${respjson.status}`, 'Failed to cancel ToO request');
+            return;
+        }
+        console.log('Received cancelled resp:', respjson);
+        setToo(prevToo => ({ ...prevToo, reqstatus: 'cancelled' }));
+        setTooSavedTrigger(prev => prev + 1);
         console.log('ToO request cancelled successfully.');
     }
 
@@ -291,7 +311,9 @@ export const TooForm = (props: Props) => {
     const validDuration = DURATION_RE.test(too.duration ?? '') && too.duration !== '0:00:00';
     const incompleteToo = !too.projcode || !too.instrument || !too.obsdate || !too.starttime || !validDuration || !too.interruptproj || !too.interrupttype;
     const submitMsg = ['scheduled', 'cancelled'].includes(too.reqstatus ?? '') ? 'Edit ToO' : too.reqstatus === 'draft' ? 'Edit ToO Draft' : 'Create ToO'
-    const saveType: ActionType = too.reqstatus === 'submitted' ? 'edit' : 'draft'
+    const isSubmitted = too.reqstatus === 'scheduled';
+    const isDraft = too.reqstatus === 'draft'; // only drafts can be submitted
+    const saveType: ActionType = isSubmitted ? 'edit' : 'draft'
 
     return (
         <Stack sx={{
@@ -554,22 +576,28 @@ export const TooForm = (props: Props) => {
                         </Tooltip>
                     </Stack>
                     <Stack direction="row" justifyContent="center" spacing={2} useFlexGap sx={{ paddingBottom: '16px', flexWrap: 'wrap' }}>
-                        <Tooltip title={'Save ToO request draft'}>
-                            <Button
-                                variant="contained"
-                                onClick={() => call_save_too(saveType)}
-                                disabled={incompleteToo}
-                            >
-                                {submitMsg}
-                            </Button>
+                        <Tooltip title={!isSubmitted ? 'Save ToO request draft' : 'Only draft/cancelled ToOs can be edited'}>
+                            <span>
+                                <Button
+                                    variant="contained"
+                                    onClick={() => call_save_too(saveType)}
+                                    disabled={incompleteToo || isSubmitted}
+                                >
+                                    {submitMsg}
+                                </Button>
+                            </span>
                         </Tooltip>
-                        <Tooltip title={instrumentNotReady ? `${too.instrument} is not allowed for ${too.projcode || 'this program'} or not ToO ready on ${too.obsdate}; cannot submit` : 'Submit ToO request'}>
+                        <Tooltip title={
+                            too.tooid && !isDraft ? `Only draft ToO requests can be submitted (status: ${too.reqstatus || 'unknown'})`
+                                : instrumentNotReady ? `${too.instrument} is not allowed for ${too.projcode || 'this program'} or not ToO ready on ${too.obsdate}; cannot submit`
+                                    : 'Submit ToO request'
+                        }>
                             {/* span lets the tooltip show while the button is disabled */}
                             <span>
                                 <Button
                                     variant="contained"
                                     onClick={() => call_save_too('submit')}
-                                    disabled={!too.tooid || instrumentNotReady}
+                                    disabled={!too.tooid || !isDraft || instrumentNotReady}
                                 >
                                     Submit ToO
                                 </Button>
@@ -586,16 +614,19 @@ export const TooForm = (props: Props) => {
                                 Cancel ToO
                             </Button>
                         </Tooltip>
-                        <Tooltip title={'Delete ToO request'}>
-                            <Button
-                                variant="contained"
-                                onClick={() => {
-                                    call_too_delete(too);
-                                }}
-                                disabled={!too.tooid}
-                            >
-                                Delete ToO
-                            </Button>
+                        <Tooltip title={isSubmitted ? 'Submitted ToO requests cannot be deleted' : 'Delete ToO request'}>
+                            {/* span lets the tooltip show while the button is disabled */}
+                            <span>
+                                <Button
+                                    variant="contained"
+                                    onClick={() => {
+                                        call_too_delete(too);
+                                    }}
+                                    disabled={!too.tooid || isSubmitted}
+                                >
+                                    Delete ToO
+                                </Button>
+                            </span>
                         </Tooltip>
                         <TooInterruptDialogButton too={too} userinfo={userinfo} />
                     </Stack>
