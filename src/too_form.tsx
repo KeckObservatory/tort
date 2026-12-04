@@ -313,7 +313,7 @@ export const TooForm = (props: Props) => {
     const submitMsg = ['scheduled', 'cancelled'].includes(too.reqstatus ?? '') ? 'Edit ToO' : too.reqstatus === 'draft' ? 'Edit ToO Draft' : 'Create ToO'
     const isSubmitted = too.reqstatus === 'scheduled';
     const isDraft = too.reqstatus === 'draft'; // only drafts can be submitted
-    const isCancelled = too.reqstatus === 'cancelled';
+    const isCancelled = too.reqstatus === 'canceled';
     const saveType: ActionType = isSubmitted ? 'edit' : 'draft'
 
     return (
@@ -582,7 +582,7 @@ export const TooForm = (props: Props) => {
                                 <Button
                                     variant="contained"
                                     onClick={() => call_save_too(saveType)}
-                                    disabled={incompleteToo || isSubmitted}
+                                    disabled={incompleteToo || isSubmitted }
                                 >
                                     {submitMsg}
                                 </Button>
@@ -611,7 +611,7 @@ export const TooForm = (props: Props) => {
                                     onClick={() => {
                                         call_too_cancel(too);
                                     }}
-                                    disabled={!too.tooid || isCancelled}
+                                    disabled={!too.tooid || !isSubmitted}
                                 >
                                     Cancel ToO
                                 </Button>
