@@ -313,6 +313,7 @@ export const TooForm = (props: Props) => {
     const submitMsg = ['scheduled', 'cancelled'].includes(too.reqstatus ?? '') ? 'Edit ToO' : too.reqstatus === 'draft' ? 'Edit ToO Draft' : 'Create ToO'
     const isSubmitted = too.reqstatus === 'scheduled';
     const isDraft = too.reqstatus === 'draft'; // only drafts can be submitted
+    const isCancelled = too.reqstatus === 'cancelled';
     const saveType: ActionType = isSubmitted ? 'edit' : 'draft'
 
     return (
@@ -603,16 +604,18 @@ export const TooForm = (props: Props) => {
                                 </Button>
                             </span>
                         </Tooltip>
-                        <Tooltip title={'Cancel ToO request'}>
-                            <Button
-                                variant="contained"
-                                onClick={() => {
-                                    call_too_cancel(too);
-                                }}
-                                disabled={!too.tooid}
-                            >
-                                Cancel ToO
-                            </Button>
+                        <Tooltip title={!isCancelled ? 'Cancel ToO request' : 'Cannot cancel already cancelled ToO request'}>
+                            <span>
+                                <Button
+                                    variant="contained"
+                                    onClick={() => {
+                                        call_too_cancel(too);
+                                    }}
+                                    disabled={!too.tooid || isCancelled}
+                                >
+                                    Cancel ToO
+                                </Button>
+                            </span>
                         </Tooltip>
                         <Tooltip title={isSubmitted ? 'Submitted ToO requests cannot be deleted' : 'Delete ToO request'}>
                             {/* span lets the tooltip show while the button is disabled */}
