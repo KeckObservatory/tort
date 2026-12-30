@@ -81,6 +81,7 @@ export interface TooItem {
     InstrumentList: string;
     InterruptList: string;
     ObsId: string;
+    PiId: number;
     ProjCode: string;
     Semester: string;
     tooHoursInstitution: number;
@@ -88,14 +89,14 @@ export interface TooItem {
 }
 
 // A ToO request (too/getTooRequests, too/submitTooRequest).
-export interface Too {
+export interface TooRequest {
     submitterid: string;
     username: string;
     action: ActionType;
     tooid?: string;
     delFlag: boolean
     semester: string;
-    piid: string;
+    piid: number;
     projcode: string;
     instrument: string;
     obsdate: string;
@@ -260,8 +261,8 @@ export const get_too_items = (semester: string, obsid: string) =>
 export const get_too_requests = (semester: string, obsid: string) =>
     get<unknown>(`/api/too/getTooRequests?semester=${semester}&obsid=${obsid}`)
 
-export const submit_too_request = (too: Too) =>
-    post<SubmitTooResponse>(`/api/too/submitTooRequest`, too)
+export const submit_too_request = (tooRequest: TooRequest) =>
+    post<SubmitTooResponse>(`/api/too/submitTooRequest`, tooRequest)
 
 export const delete_too_request = (tooid: string) =>
     request<unknown>(`/api/too/deleteTooRequest?tooid=${tooid}`, { method: 'DELETE' })

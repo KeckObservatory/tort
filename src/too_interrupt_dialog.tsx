@@ -7,7 +7,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Dialog from '@mui/material/Dialog';
 import Typography from '@mui/material/Typography';
 import Tooltip from '@mui/material/Tooltip';
-import { get_too_can_interrupt, type Too, type TooInterruptResult, type UserInfo } from './api/api_root';
+import { get_too_can_interrupt, type TooRequest, type TooInterruptResult, type UserInfo } from './api/api_root';
 import { useSnackbar } from './snackbar';
 
 
@@ -81,27 +81,27 @@ function TooInterruptDialog(props: TooInterruptDialogProps) {
 }
 
 interface Props {
-    too: Too;
+    tooRequest: TooRequest;
     userinfo: UserInfo;
 }
 
 export const TooInterruptDialogButton = (props: Props) => {
-    const { too, userinfo } = props;
+    const { tooRequest, userinfo } = props;
     const [open, setOpen] = React.useState(false);
     const { notifyError } = useSnackbar();
     const [interruptResult, setInterruptResult] = React.useState<TooInterruptResult | null>(null);
 
-    const call_too_can_interrupt = async (too: Too) => {
-        console.log('Calling too_can_interrupt with:', too);
-        const semid = too.semester + '_' + too.projcode;
+    const call_too_can_interrupt = async (tooReq: TooRequest) => {
+        console.log('Calling too_can_interrupt with:', tooReq);
+        const semid = tooReq.semester + '_' + tooReq.projcode;
         try {
             const res = await get_too_can_interrupt({
                 semid,
                 obsid: Number(userinfo.Id).toString(),
-                instr: too.instrument,
-                date: too.obsdate,
-                duration: too.duration,
-                starttime: too.starttime,
+                instr: tooReq.instrument,
+                date: tooReq.obsdate,
+                duration: tooReq.duration,
+                starttime: tooReq.starttime,
             });
             setInterruptResult(res)
             console.log('Response from can_interrupt:', res);
@@ -112,7 +112,7 @@ export const TooInterruptDialogButton = (props: Props) => {
 
 
     const handleClickOpen = () => {
-        call_too_can_interrupt(too);
+        call_too_can_interrupt(tooRequest);
         setOpen(true);
     };
 
@@ -126,7 +126,7 @@ export const TooInterruptDialogButton = (props: Props) => {
                 <Button
                     variant="contained"
                     onClick={handleClickOpen}
-                    disabled={!too.tooid}
+                    disabled={!tooRequest.tooid}
                 >
                     Validate ToO Request
                 </Button>

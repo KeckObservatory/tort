@@ -3,7 +3,8 @@ import { StyledPaper } from './App';
 import { useEffect, useState } from 'react';
 import { BASE_TOO } from './config';
 import { DayjsDatePicker } from './schedule_panel';
-import { delete_too_request, get_too_items, get_too_requests, submit_too_cancel, submit_too_request, type ActionType, type InstrumentStatusResponse, type InterruptType, type ScheduleItem, type TooWindow, type Too, type TooItem } from './api/api_root';
+import { delete_too_request, get_too_items, get_too_requests, submit_too_cancel, submit_too_request, 
+    type ActionType, type InstrumentStatusResponse, type InterruptType, type ScheduleItem, type TooWindow, type TooRequest, type TooItem } from './api/api_root';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { TimeField } from '@mui/x-date-pickers/TimeField';
@@ -32,7 +33,7 @@ export default function StartTimePicker({ date, time, setTime, disabled }: Start
     );
 }
 
-const to_lower_case_keys = (obj: Too) => {
+const to_lower_case_keys = (obj: TooRequest) => {
     return Object.fromEntries(
         Object.entries(obj).map(([key, value]) => [
             key.toLowerCase(),
@@ -106,92 +107,97 @@ const OBSERVER_LOCATIONS: string[] = ['Remote', 'HQ'];
 export const TooForm = (props: Props) => {
     const { semester, obsid, schedule, instrumentsStatusResp, setTooWindow, date, setDate, userinfo } = props;
     const [tooItems, setTooItems] = useState<TooItem[]>([]);
-    const [tooRequests, setTooRequests] = useState<Too[]>([]);
+    const [tooRequests, setTooRequests] = useState<TooRequest[]>([]);
     const [selectedTooItem, setSelectedTooItem] = useState<TooItem | null>(null);
+
     const { notifyError, notifySuccess } = useSnackbar();
 
     // Fields identifying who is submitting; kept in sync with the logged-in user and semester.
     const identity_fields = () => ({
         semester: semester,
-        piid: obsid,
         submitterid: obsid,
         username: userinfo?.username || '',
         skipsubmitwarnings: 1,
     });
 
     // A blank ToO; used on load and when the form is cleared.
-    const new_too = (): Too => ({
-        ...(BASE_TOO as Too),
+    const new_too_request = (): TooRequest => ({
+        ...(BASE_TOO as TooRequest),
         ...identity_fields(),
         projcode: '',
+        piid: selectedTooItem?.PiId || 0,
         obsdate: date.format('YYYY-MM-DD'),
         starttime: new Date().toISOString().slice(11, 19), // current time in UT (HH:mm:ss)
         instrconfigs: [],
         action: 'draft',
     });
 
-    const [too, setToo] = useState<Too>(new_too)
+    const [tooRequest, setTooRequest] = useState<TooRequest>(new_too_request())
     const [tooSavedTrigger, setTooSavedTrigger] = useState(0);
 
     useEffect(() => {
-        setToo(prevToo => ({ ...prevToo, ...identity_fields() }));
+        setTooRequest(prevTooRequest => ({ ...prevTooRequest, ...identity_fields() }));
     }, [semester, obsid, userinfo]);
 
     // The observing date picker drives the ToO's observing date.
     useEffect(() => {
         const obsdate = date.format('YYYY-MM-DD');
-        setToo(prevToo => prevToo.obsdate === obsdate ? prevToo : { ...prevToo, obsdate });
+        setTooRequest(prevTooRequest => prevTooRequest.obsdate === obsdate ? prevTooRequest : { ...prevTooRequest, obsdate });
+        setTooRequest(prevTooRequest => prevTooRequest.obsdate === obsdate ? prevTooRequest : { ...prevTooRequest, obsdate });
     }, [date]);
 
     // Selecting a program sets the ToO's program code, and clears the instrument if the new program doesn't allow it.
     const select_program = (tooItem: TooItem | null) => {
         setSelectedTooItem(tooItem);
-        setToo(prevToo => {
-            const allowed = !prevToo.instrument || program_allows_instrument(tooItem, instrumentsStatusResp, prevToo.instrument);
-            return { ...prevToo, projcode: tooItem?.ProjCode || '', instrument: allowed ? prevToo.instrument : '' };
+        setTooRequest(prevTooRequest => {
+            const allowed = !prevTooRequest.instrument || program_allows_instrument(tooItem, instrumentsStatusResp, prevTooRequest.instrument);
+            return { ...prevTooRequest, 
+                projcode: tooItem?.ProjCode || '',
+                piid: tooItem?.PiId || 0,
+                instrument: allowed ? prevTooRequest.instrument : '' };
         });
     }
 
     // Load a saved ToO request: populate its program and move the date picker to its observing date.
-    const load_too_request = (tooReq: Too) => {
-        const loaded = to_lower_case_keys(tooReq) as Too;
+    const load_too_request = (tooReq: TooRequest) => {
+        const loaded = to_lower_case_keys(tooReq) as TooRequest;
         const obsdate = dayjs(loaded.obsdate);
         if (obsdate.isValid()) {
             loaded.obsdate = obsdate.format('YYYY-MM-DD');
             if (!obsdate.isSame(date, 'day')) setDate(obsdate);
         }
-        setToo(loaded);
+        setTooRequest(loaded);
         setSelectedTooItem(tooItems.find(tooItem => tooItem.ProjCode === loaded.projcode) ?? null);
     }
 
     // Interrupted program is read-only: derived from the schedule, instrument, observing date and start time.
     // Only recompute once the loaded schedule is for this ToO's observing date.
-    const scheduleLoadedForObsdate = schedule.some(item => dayjs(item.Date).format('YYYY-MM-DD') === too.obsdate);
+    const scheduleLoadedForObsdate = schedule.some(item => dayjs(item.Date).format('YYYY-MM-DD') === tooRequest.obsdate);
     useEffect(() => {
         if (!scheduleLoadedForObsdate) return;
-        const interruptproj = find_interrupted_program(schedule, instrumentsStatusResp, too.instrument, too.obsdate, too.starttime)?.ProjCode ?? '';
-        setToo(prevToo => prevToo.interruptproj === interruptproj ? prevToo : { ...prevToo, interruptproj });
-    }, [schedule, instrumentsStatusResp, scheduleLoadedForObsdate, too.instrument, too.obsdate, too.starttime]);
+        const interruptproj = find_interrupted_program(schedule, instrumentsStatusResp, tooRequest.instrument, tooRequest.obsdate, tooRequest.starttime)?.ProjCode ?? '';
+        setTooRequest(prevTooRequest => prevTooRequest.interruptproj === interruptproj ? prevTooRequest : { ...prevTooRequest, interruptproj });
+    }, [schedule, instrumentsStatusResp, scheduleLoadedForObsdate, tooRequest.instrument, tooRequest.obsdate, tooRequest.starttime]);
 
     // Report the projected ToO time block so the schedule panel can overlay it on the instrument's telescope.
     useEffect(() => {
-        if (!too.instrument || !too.obsdate || !too.starttime || !DURATION_RE.test(too.duration ?? '')) {
+        if (!tooRequest.instrument || !tooRequest.obsdate || !tooRequest.starttime || !DURATION_RE.test(tooRequest.duration ?? '')) {
             setTooWindow(null);
             return;
         }
         setTooWindow({
-            telNr: instrumentsStatusResp[too.instrument]?.TelNr,
-            obsdate: too.obsdate,
-            starttime: too.starttime,
-            duration: too.duration,
+            telNr: instrumentsStatusResp[tooRequest.instrument]?.TelNr,
+            obsdate: tooRequest.obsdate,
+            starttime: tooRequest.starttime,
+            duration: tooRequest.duration,
         });
-    }, [setTooWindow, instrumentsStatusResp, too.instrument, too.obsdate, too.starttime, too.duration]);
+    }, [setTooWindow, instrumentsStatusResp, tooRequest.instrument, tooRequest.obsdate, tooRequest.starttime, tooRequest.duration]);
 
 
 
     const clear_form = () => {
         // Keep the observing date, start time, etc. so derived fields (interrupted program) can be recomputed.
-        setToo(new_too());
+        setTooRequest(new_too_request());
         setSelectedTooItem(null);
     }
 
@@ -200,15 +206,15 @@ export const TooForm = (props: Props) => {
             const data = await get_too_requests(semester, obsid);
             if (Array.isArray(data)) {
                 console.log('Fetched ToO Requests:', data);
-                const newTooRequests = data.map((tooReq: Too) => {
+                const newTooRequests = data.map((tooReq: TooRequest) => {
                     // Convert obsdate to YYYY-MM-DD format if it's not already
-                    return to_lower_case_keys(tooReq) as Too
+                    return to_lower_case_keys(tooReq) as TooRequest
                 })
                 setTooRequests(newTooRequests);
                 return newTooRequests;
             }
         } catch (error) {
-            notifyError(error, 'Failed to load ToO requests');
+            console.error('Error fetching TOOs:', error);
         }
     }
 
@@ -221,7 +227,7 @@ export const TooForm = (props: Props) => {
                 setTooItems(data);
                 select_program(data.length > 0 ? data[0] : null);
             } catch (error) {
-                notifyError(error, 'Failed to load ToO programs');
+                console.error('Error fetching TOOs:', error);
             }
             refresh_too_requests();
 
@@ -234,38 +240,37 @@ export const TooForm = (props: Props) => {
     }, [tooSavedTrigger]);
 
 
-    const call_save_too = async (action: ActionType) => {
+    const call_save_too_request = async (action: ActionType) => {
         console.log('Saving ToO request with the following details:');
-        console.log('too:', too, 'action:', action);
+        console.log('too:', tooRequest, 'action:', action);
         let respjson;
         try {
-            respjson = await submit_too_request({ ...too, action, skipsubmitwarnings: 1 });
+            respjson = await submit_too_request({ ...tooRequest, action, skipsubmitwarnings: 1 });
         } catch (error) {
             notifyError(error, 'Failed to save ToO request');
             return;
         }
         if (respjson.status !== 'success') {
-            notifyError(respjson.message || `status: ${respjson.status}`, 'Failed to save ToO request');
-            return;
+            throw new Error('Failed to save ToO request: ' + respjson.message);
         }
         if (respjson.tooid) {
-            setToo(prevToo => ({ ...prevToo, tooid: respjson.tooid, reqstatus: respjson.reqstatus }));
+            setTooRequest(prevTooRequest => ({ ...prevTooRequest, tooid: respjson.tooid, reqstatus: respjson.reqstatus }));
         }
 
         //update the too requests list
         setTooSavedTrigger(prev => prev + 1);
         console.log('ToO request saved successfully.');
         if (action === 'submit') {
-            const tooid = respjson.tooid ?? too.tooid;
+            const tooid = respjson.tooid ?? tooRequest.tooid;
             notifySuccess(tooid ? `ToO request ${tooid} submitted successfully` : 'ToO request submitted successfully');
         }
     }
 
-    const call_too_delete = async (too: Too) => {
+    const call_too_delete = async (tooRequest: TooRequest) => {
         console.log('Deleting ToO request with the following details:');
-        if (!too.tooid) return;
+        if (!tooRequest.tooid) return;
         try {
-            await delete_too_request(too.tooid);
+            await delete_too_request(tooRequest.tooid);
         } catch (error) {
             notifyError(error, 'Failed to delete ToO request');
             return;
@@ -273,14 +278,14 @@ export const TooForm = (props: Props) => {
         console.log('ToO request deleted successfully.');
         //update the too requests list to exclude the deleted too
         setTooSavedTrigger(prev => prev + 1);
-        setToo(prevToo => ({ ...prevToo, tooid: undefined, reqstatus: undefined }));
+        setTooRequest(prevTooRequest => ({ ...prevTooRequest, tooid: undefined, reqstatus: undefined }));
     }
 
-    const call_too_cancel = async (too: Too) => {
+    const call_too_cancel = async (tooRequest: TooRequest) => {
         console.log('Cancelling ToO request with the following details:');
         let respjson;
         try {
-            respjson = await submit_too_cancel(too.tooid ?? '', 'cancelled via online interface');
+            respjson = await submit_too_cancel(tooRequest.tooid ?? '', 'cancelled via online interface');
         } catch (error) {
             notifyError(error, 'Failed to cancel ToO request');
             return;
@@ -290,7 +295,7 @@ export const TooForm = (props: Props) => {
             return;
         }
         console.log('Received cancelled resp:', respjson);
-        setToo(prevToo => ({ ...prevToo, reqstatus: 'cancelled' }));
+        setTooRequest(prevTooRequest => ({ ...prevTooRequest, reqstatus: 'cancelled' }));
         setTooSavedTrigger(prev => prev + 1);
         console.log('ToO request cancelled successfully.');
     }
@@ -311,13 +316,13 @@ export const TooForm = (props: Props) => {
     // Selectable: allowed by the program AND marked ToO Ready in the Instrument ToO Readiness table.
     const readyInstruments = programInstruments.filter(pi => pi.ready).map(pi => pi.inst);
     // A ToO can only be submitted with a program instrument marked ToO Ready for the observing date.
-    const instrumentNotReady = !!too.instrument && !readyInstruments.includes(too.instrument);
-    const validDuration = DURATION_RE.test(too.duration ?? '') && too.duration !== '0:00:00';
-    const incompleteToo = !too.projcode || !too.instrument || !too.obsdate || !too.starttime || !validDuration || !too.interruptproj || !too.interrupttype;
-    const submitMsg = ['scheduled', 'cancelled'].includes(too.reqstatus ?? '') ? 'Edit ToO' : too.reqstatus === 'draft' ? 'Edit ToO Draft' : 'Create ToO'
-    const isSubmitted = too.reqstatus === 'scheduled';
-    const isDraft = too.reqstatus === 'draft'; // only drafts can be submitted
-    const isCancelled = too.reqstatus === 'canceled';
+    const instrumentNotReady = !!tooRequest.instrument && !readyInstruments.includes(tooRequest.instrument);
+    const validDuration = DURATION_RE.test(tooRequest.duration ?? '') && tooRequest.duration !== '0:00:00';
+    const incompleteTooRequest = !tooRequest.projcode || !tooRequest.instrument || !tooRequest.obsdate || !tooRequest.starttime || !validDuration || !tooRequest.interruptproj || !tooRequest.interrupttype;
+    const submitMsg = ['scheduled', 'cancelled'].includes(tooRequest.reqstatus ?? '') ? 'Edit ToO' : tooRequest.reqstatus === 'draft' ? 'Edit ToO Draft' : 'Create ToO'
+    const isSubmitted = tooRequest.reqstatus === 'scheduled';
+    const isDraft = tooRequest.reqstatus === 'draft'; // only drafts can be submitted
+    const isCancelled = tooRequest.reqstatus === 'canceled';
     const saveType: ActionType = isSubmitted ? 'edit' : 'draft'
 
     return (
@@ -349,10 +354,10 @@ export const TooForm = (props: Props) => {
                                         labelId="select-too-request"
                                         id="select-too-request"
                                         required
-                                        value={too?.tooid ? too.target + '-' + too.tooid : ''}
+                                        value={tooRequest?.tooid ? tooRequest.target + '-' + tooRequest.tooid : ''}
                                         label="Program Id"
                                         onChange={(event) => {
-                                            const tooReq = tooRequests.find(too => too.target + '-' + too.tooid === event.target.value);
+                                            const tooReq = tooRequests.find(tooRequest => tooRequest.target + '-' + tooRequest.tooid === event.target.value);
                                             console.log('Selected value:', event, tooRequests, tooReq);
 
                                             if (tooReq) {
@@ -361,8 +366,8 @@ export const TooForm = (props: Props) => {
                                             }
                                         }}
                                     >
-                                        {tooRequests && tooRequests.map(too => (
-                                            <MenuItem key={too.tooid} value={too.target + '-' + too.tooid}>{too.target + '-' + too.tooid}</MenuItem>
+                                        {tooRequests && tooRequests.map(tooRequest => (
+                                            <MenuItem key={tooRequest.tooid} value={tooRequest.target + '-' + tooRequest.tooid}>{tooRequest.target + '-' + tooRequest.tooid}</MenuItem>
                                         ))}
                                     </Select>
                                 </FormControl>
@@ -418,9 +423,9 @@ export const TooForm = (props: Props) => {
                                 sx={{ width: 250, alignSelf: "center" }}
                                 label="Target Name"
                                 disabled={noProgram}
-                                slotProps={{ inputLabel: { shrink: too.target ? true : false } }}
-                                value={too.target ?? ''}
-                                onChange={(evt) => setToo(prevToo => ({ ...prevToo, target: evt.target.value }))}
+                                slotProps={{ inputLabel: { shrink: tooRequest.target ? true : false } }}
+                                value={tooRequest.target ?? ''}
+                                onChange={(evt) => setTooRequest(prevTooRequest => ({ ...prevTooRequest, target: evt.target.value }))}
                             />
                         </Tooltip>
                         <Tooltip title={'select Interrupt type'} placement='right'>
@@ -429,14 +434,14 @@ export const TooForm = (props: Props) => {
                                 <Select
                                     labelId="select-interrupt-type"
                                     id="select-interrupt-type"
-                                    value={too.interrupttype ?? ''} //empty string needed to programatically display set value
+                                    value={tooRequest.interrupttype ?? ''} //empty string needed to programatically display set value
                                     label="Interrupt Type"
                                     onChange={(evt) => {
                                         console.log('Selected Interrupt Type:', evt.target.value);
-                                        setToo(prevToo => (
-                                            console.log('Previous ToO State:', prevToo, prevToo.interrupttype === evt.target.value),
+                                        setTooRequest(prevTooRequest => (
+                                            console.log('Previous ToO State:', prevTooRequest, prevTooRequest.interrupttype === evt.target.value),
                                             {
-                                                ...prevToo,
+                                                ...prevTooRequest,
                                                 interrupttype: evt.target.value as InterruptType,
                                             }
                                         ));
@@ -456,13 +461,13 @@ export const TooForm = (props: Props) => {
                                 <Select
                                     labelId="select-instrument"
                                     id="select-instrument"
-                                    value={too.instrument ?? ''}
+                                    value={tooRequest.instrument ?? ''}
                                     required
                                     error={instrumentNotReady}
                                     label="Instrument"
                                     onChange={(evt) => {
-                                        setToo(prevToo => ({
-                                            ...prevToo,
+                                        setTooRequest(prevTooRequest => ({
+                                            ...prevTooRequest,
                                             instrument: evt.target.value,
                                         }));
                                     }}
@@ -473,8 +478,8 @@ export const TooForm = (props: Props) => {
                                         </MenuItem>
                                     ))}
                                     {/* keep a loaded ToO's instrument displayable even if the program no longer allows it */}
-                                    {too.instrument && !programInstruments.some(pi => pi.inst === too.instrument) && (
-                                        <MenuItem key={too.instrument} value={too.instrument} disabled>{`${too.instrument} (not allowed for program)`}</MenuItem>
+                                    {tooRequest.instrument && !programInstruments.some(pi => pi.inst === tooRequest.instrument) && (
+                                        <MenuItem key={tooRequest.instrument} value={tooRequest.instrument} disabled>{`${tooRequest.instrument} (not allowed for program)`}</MenuItem>
                                     )}
                                 </Select>
                             </FormControl>
@@ -484,8 +489,8 @@ export const TooForm = (props: Props) => {
                                 id="interrupted-program"
                                 sx={{ width: 250, alignSelf: "center" }}
                                 label="Interrupted Program"
-                                value={too.interruptproj ?? ''}
-                                placeholder={too.instrument ? 'No scheduled program' : 'Select instrument'}
+                                value={tooRequest.interruptproj ?? ''}
+                                placeholder={tooRequest.instrument ? 'No scheduled program' : 'Select instrument'}
                                 slotProps={{ inputLabel: { shrink: true }, input: { readOnly: true } }}
                             />
                         </Tooltip>
@@ -495,11 +500,11 @@ export const TooForm = (props: Props) => {
                                 <Select
                                     labelId="select-observer-location"
                                     id="select-observer-location"
-                                    value={too.obslocation ?? ''}
+                                    value={tooRequest.obslocation ?? ''}
                                     label="Observer Location"
                                     onChange={(evt) => {
-                                        setToo(prevToo => ({
-                                            ...prevToo,
+                                        setTooRequest(prevTooRequest => ({
+                                            ...prevTooRequest,
                                             obslocation: evt.target.value,
                                         }));
                                     }}
@@ -514,7 +519,7 @@ export const TooForm = (props: Props) => {
                             slotProps={{ inputLabel: { shrink: true } }}
                             sx={{ width: 250, alignSelf: "center" }}
                             label="Request Status"
-                            value={too.reqstatus ?? ''}
+                            value={tooRequest.reqstatus ?? ''}
                         />
                         <Tooltip title={'Include any notes'} placement='right'>
                             <FormControl fullWidth sx={{ width: 250, alignSelf: "center" }}>
@@ -522,14 +527,14 @@ export const TooForm = (props: Props) => {
                                     id="notes"
                                     label="Notes"
                                     disabled={noProgram}
-                                    slotProps={{ inputLabel: { shrink: too.pinotes ? true : false } }}
+                                    slotProps={{ inputLabel: { shrink: tooRequest.pinotes ? true : false } }}
                                     placeholder="Enter any notes here"
                                     multiline
                                     variant="outlined"
-                                    value={too.pinotes ?? ''}
+                                    value={tooRequest.pinotes ?? ''}
                                     onChange={(evt) => {
-                                        setToo(prevToo => ({
-                                            ...prevToo,
+                                        setTooRequest(prevTooRequest => ({
+                                            ...prevTooRequest,
                                             pinotes: evt.target.value,
                                         }));
                                     }}
@@ -543,19 +548,19 @@ export const TooForm = (props: Props) => {
                                 sx={{ width: 250, alignSelf: "center" }}
                                 label="Duration (H:MM:SS)"
                                 disabled={noProgram}
-                                value={too.duration ?? ''}
+                                value={tooRequest.duration ?? ''}
                                 placeholder="1:00:00"
                                 slotProps={{ inputLabel: { shrink: true } }}
-                                error={!!too.duration && !validDuration}
-                                helperText={too.duration && !validDuration ? 'Use H:MM:SS, e.g. 1:30:00' : ' '}
-                                onChange={(evt) => setToo(prevToo => ({ ...prevToo, duration: evt.target.value }))}
+                                error={!!tooRequest.duration && !validDuration}
+                                helperText={tooRequest.duration && !validDuration ? 'Use H:MM:SS, e.g. 1:30:00' : ' '}
+                                onChange={(evt) => setTooRequest(prevTooRequest => ({ ...prevTooRequest, duration: evt.target.value }))}
                             />
                         </Tooltip>
                         <StartTimePicker
                             disabled={noProgram}
                             date={date}
-                            time={too.starttime}
-                            setTime={(time) => setToo(prevToo => ({ ...prevToo, starttime: time }))}
+                            time={tooRequest.starttime}
+                            setTime={(time) => setTooRequest(prevTooRequest => ({ ...prevTooRequest, starttime: time }))}
                         />
                         <Tooltip title={'Select Flexibility'} placement='right'>
                             <FormControl fullWidth disabled={noProgram} sx={{ width: 250, alignSelf: "center" }}>
@@ -563,11 +568,11 @@ export const TooForm = (props: Props) => {
                                 <Select
                                     labelId="select-flex-time"
                                     id="select-flex-time"
-                                    value={too.flextime ?? ''}
+                                    value={tooRequest.flextime ?? ''}
                                     label="Flexibility"
                                     onChange={(evt) => {
-                                        setToo(prevToo => ({
-                                            ...prevToo,
+                                        setTooRequest(prevTooRequest => ({
+                                            ...prevTooRequest,
                                             flextime: evt.target.value,
                                         }));
                                     }}
@@ -585,24 +590,24 @@ export const TooForm = (props: Props) => {
                             <span>
                                 <Button
                                     variant="contained"
-                                    onClick={() => call_save_too(saveType)}
-                                    disabled={incompleteToo || isSubmitted }
+                                    onClick={() => call_save_too_request(saveType)}
+                                    disabled={incompleteTooRequest || isSubmitted }
                                 >
                                     {submitMsg}
                                 </Button>
                             </span>
                         </Tooltip>
                         <Tooltip title={
-                            too.tooid && !isDraft ? `Only draft ToO requests can be submitted (status: ${too.reqstatus || 'unknown'})`
-                                : instrumentNotReady ? `${too.instrument} is not allowed for ${too.projcode || 'this program'} or not ToO ready on ${too.obsdate}; cannot submit`
+                            tooRequest.tooid && !isDraft ? `Only draft ToO requests can be submitted (status: ${tooRequest.reqstatus || 'unknown'})`
+                                : instrumentNotReady ? `${tooRequest.instrument} is not allowed for ${tooRequest.projcode || 'this program'} or not ToO ready on ${tooRequest.obsdate}; cannot submit`
                                     : 'Submit ToO request'
                         }>
                             {/* span lets the tooltip show while the button is disabled */}
                             <span>
                                 <Button
                                     variant="contained"
-                                    onClick={() => call_save_too('submit')}
-                                    disabled={!too.tooid || !isDraft || instrumentNotReady}
+                                    onClick={() => call_save_too_request('submit')}
+                                    disabled={!tooRequest.tooid || !isDraft || instrumentNotReady}
                                 >
                                     Submit ToO
                                 </Button>
@@ -613,9 +618,9 @@ export const TooForm = (props: Props) => {
                                 <Button
                                     variant="contained"
                                     onClick={() => {
-                                        call_too_cancel(too);
+                                        call_too_cancel(tooRequest);
                                     }}
-                                    disabled={!too.tooid || !isSubmitted}
+                                    disabled={!tooRequest.tooid || !isSubmitted}
                                 >
                                     Cancel ToO
                                 </Button>
@@ -627,15 +632,15 @@ export const TooForm = (props: Props) => {
                                 <Button
                                     variant="contained"
                                     onClick={() => {
-                                        call_too_delete(too);
+                                        call_too_delete(tooRequest);
                                     }}
-                                    disabled={!too.tooid || isSubmitted}
+                                    disabled={!tooRequest.tooid || isSubmitted}
                                 >
                                     Delete ToO
                                 </Button>
                             </span>
                         </Tooltip>
-                        <TooInterruptDialogButton too={too} userinfo={userinfo} />
+                        <TooInterruptDialogButton tooRequest={tooRequest} userinfo={userinfo} />
                     </Stack>
                 </Box>
             </StyledPaper>
